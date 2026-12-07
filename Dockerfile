@@ -6,4 +6,4 @@ COPY app.py .
 RUN useradd --create-home appuser
 USER appuser
 EXPOSE 8000
-CMD ["gunicorn", "-b", "0.0.0.0:8000", "app:app"]
+CMD ["gunicorn", "-k", "gthread", "--workers", "2", "--threads", "4", "-b", "0.0.0.0:8000", "app:app"]
