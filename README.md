@@ -14,6 +14,7 @@ A tiny Flask web service, packaged in Docker so anyone can run it with one comma
 
 - Docker with Docker Compose
 - `make` (optional). Without it, use `docker compose up --build -d` instead of `make up`.
+- Minikube and kubectl (optional, only for the Kubernetes section)
 
 ## Start it
 
@@ -62,6 +63,36 @@ After a few seconds the container shows `Up` and `healthy`, and the restart coun
 
 Note: `docker kill` and `docker stop` do not trigger a restart, because Docker treats them as a manual stop.
 
+For alerts and troubleshooting steps, see [RUNBOOK.md](RUNBOOK.md).
+
+## Running on Kubernetes (Minikube)
+
+```
+make down
+minikube start
+docker compose build
+minikube image load tiny-service:latest
+kubectl apply -f k8s/
+minikube service tiny-service --url
+```
+
+The Deployment runs 2 replicas with:
+- a **readiness probe**, which keeps a pod out of traffic until `/health` passes
+- a **liveness probe**, which restarts a container that is running but stuck
+
+### Update with no dropped requests
+
+The rolling update uses `maxUnavailable: 0` and `maxSurge: 1`, so a new pod starts before an old one is removed. A `preStop` sleep of 5 seconds gives the Service time to stop sending traffic to a pod before it shuts down.
+
+To test it, send 600 requests to `/health` while running `kubectl rollout restart deployment/tiny-service`:
+
+```
+URL=http://$(minikube ip):$(kubectl get svc tiny-service -o jsonpath='{.spec.ports[0].nodePort}')
+for i in $(seq 1 600); do curl -s -o /dev/null -w "%{http_code}\n" --max-time 2 $URL/health; sleep 0.1; done | sort | uniq -c
+```
+
+Without the `preStop` sleep, 1 of 600 requests failed. With it, all 600 returned 200 in two separate runs.
+
 ## Design notes
 
 - The image uses `python:3.12-slim`, runs as a non-root user, and has a `.dockerignore` to keep builds small.
@@ -70,4 +101,4 @@ Note: `docker kill` and `docker stop` do not trigger a restart, because Docker t
 
 ## What I would change
 
-The healthcheck cannot restart a container that is running but unhealthy. With more time I would run this on Kubernetes, where a liveness probe restarts it, and add an alert on repeated health check failures.
+The alerts in the runbook are only written down. With more time I would run Prometheus and Alertmanager so the health check alert really fires, and add a CI pipeline that runs the tests and builds the image on every push.
